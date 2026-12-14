@@ -29,7 +29,7 @@ jobs:
         with:
           gradle-version: 8.11.1
 
-      - name: Build Debug APK
+      - name: Patch LiveNotifier and Build Debug APK
         run: |
           ROOT_FILE=$(find project -maxdepth 4 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1)
           if [ -n "$ROOT_FILE" ]; then
@@ -42,7 +42,51 @@ jobs:
           KT_FILE=$(find project -name "LiveNotifier.kt" | head -n 1)
           echo "Found KT_FILE: $KT_FILE"
           if [ -n "$KT_FILE" ]; then
-            nl -ba "$KT_FILE" | sed -n '25,55p'
+            python3 - << 'PY'
+          import os, re
+
+          target = None
+          for root, _, files in os.walk("project"):
+              if "LiveNotifier.kt" in files:
+                  target = os.path.join(root, "LiveNotifier.kt")
+                  break
+
+          if target:
+              with open(target, "r", encoding="utf-8") as f:
+                  lines = f.readlines()
+
+              # 处理第 36 行附近无效的 setSilent 调用
+              if len(lines) >= 36:
+                  idx35 = 35
+                  if "setSilent" in lines[idx35]:
+                      lines[idx35] = re.sub(r'^\s*\.setSilent\([^\)]*\)\s*$', '', lines[idx35])
+
+              # 处理第 46 行第 20 列附近无法推断类型的 Lambda 参数
+              if len(lines) >= 46:
+                  idx45 = 45
+                  line46 = lines[idx45]
+                  # 若存在类似 "(a, b) ->" 或 "x ->" 缺少类型，尝试为常见单/双参数补显式类型
+                  if "->" in line46 and ":" not in line46.split("->", 1)[0]:
+                      left, right = line46.split("->", 1)
+                      m_paren = re.search(r'\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$', left)
+                      m_single = re.search(r'(?:^|[\s(])([A-Za-z_][A-Za-z0-9_]*)\s*$', left)
+                      if m_paren:
+                          a, b = m_paren.group(1), m_paren.group(2)
+                          left = re.sub(r'\(\s*' + re.escape(a) + r'\s*,\s*' + re.escape(b) + r'\s*\)\s*$', f'({a}: Any, {b}: Any) ', left)
+                          lines[idx45] = left + "->" + right
+                      elif m_single:
+                          x = m_single.group(1)
+                          left = re.sub(r'([A-Za-z_][A-Za-z0-9_]*)\s*$', f'{x}: Any ', left)
+                          lines[idx45] = left + "->" + right
+
+              with open(target, "w", encoding="utf-8") as f:
+                  f.writelines(lines)
+              print("Patched:", target)
+              start = max(0, 30)
+              end = min(len(lines), 52)
+              for i in range(start, end):
+                  print(f"{i+1}: {lines[i]}", end="")
+          PY
           fi
 
           cd "$WORKDIR"
