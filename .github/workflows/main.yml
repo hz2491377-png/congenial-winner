@@ -42,6 +42,7 @@ jobs:
           fi
           echo "Detected project directory: $WORKDIR"
           cd "$WORKDIR"
+          nl -ba "$WORKDIR/app/src/main/java/com/example/nowbar/LiveNotifier.kt" | sed -n '35,60p' || true
           if [ -f "./gradlew" ]; then
             chmod +x gradlew
             ./gradlew assembleDebug
